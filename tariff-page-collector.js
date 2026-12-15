@@ -734,12 +734,14 @@
             const thTexts = thElements.map(th => (th.textContent || '').trim().toLowerCase());
 
             let weightIdx = thTexts.findIndex(t => t.includes('вес') || t.includes('макс') || t.includes('кг'));
+            let volumeIdx = thTexts.findIndex(t => t.includes('объем') || t.includes('объём') || t.includes('м³') || t.includes('м3'));
             let internalIdx = thTexts.findIndex(t => t.includes('внутренняя') || t.includes('внутр'));
             let customerIdx = thTexts.findIndex(t => t.includes('покупателя') || t.includes('клиент'));
             let returnIdx = thTexts.findIndex(t => t.includes('возврат'));
 
             // Fallback индексы если th отсутствуют или не распознаны
             if (weightIdx === -1) weightIdx = 0;
+            if (volumeIdx === -1 && thTexts.length >= 7) volumeIdx = 1;
             if (internalIdx === -1) internalIdx = thTexts.length >= 7 ? 4 : 1;
             if (customerIdx === -1) customerIdx = thTexts.length >= 7 ? 5 : 2;
             if (returnIdx === -1) returnIdx = thTexts.length >= 7 ? 6 : 3;
@@ -761,11 +763,17 @@
                 const numMatch = rawWeight.match(/\d+(?:[.,]\d+)?/);
                 const cleanWeight = numMatch ? numMatch[0].replace(',', '.') : rawWeight;
 
+                const rawVolume = volumeIdx >= 0 ? getCellVal(volumeIdx) : '';
+                const volMatch = rawVolume.match(/\d+(?:[.,]\d+)?/);
+                const cleanVolume = volMatch ? volMatch[0].replace(',', '.') : rawVolume;
+
                 if (!cleanWeight && !rawWeight) return;
 
                 mgxRows.push({
                     weight: cleanWeight || rawWeight,
                     rawWeight: rawWeight,
+                    volume: cleanVolume,
+                    rawVolume: rawVolume,
                     internal: getCellVal(internalIdx),
                     customer: getCellVal(customerIdx),
                     return: getCellVal(returnIdx)
@@ -803,14 +811,17 @@
                 if (row.querySelector('th')) return;
 
                 const weightCell = row.querySelector('[test-id="maxWeight"]');
+                const volumeCell = row.querySelector('[test-id="maxVolume"]');
                 const internalPriceCell = row.querySelector('[test-id="handlingInternalPrice"]');
                 const internalThresholdCell = row.querySelector('[test-id="handlingInternalThreshold"]');
                 const customerPriceCell = row.querySelector('[test-id="handlingPrice"]');
                 const customerThresholdCell = row.querySelector('[test-id="handlingThreshold"]');
 
                 if (weightCell || internalPriceCell) {
+                    const cells = row.querySelectorAll('td');
                     floorRows.push({
                         weight: normalizeCellText(getCellVal(weightCell)),
+                        volume: normalizeCellText(getCellVal(volumeCell || cells[1])),
                         internalPrice: cleanPrice(getCellVal(internalPriceCell)),
                         internalThreshold: cleanPrice(getCellVal(internalThresholdCell)),
                         customerPrice: cleanPrice(getCellVal(customerPriceCell)),
@@ -823,6 +834,7 @@
                 if (cells.length >= 8) {
                     floorRows.push({
                         weight: normalizeCellText(getCellVal(cells[0])),
+                        volume: normalizeCellText(getCellVal(cells[1])),
                         internalPrice: cleanPrice(getCellVal(cells[4])),
                         internalThreshold: cleanPrice(getCellVal(cells[5])),
                         customerPrice: cleanPrice(getCellVal(cells[6])),

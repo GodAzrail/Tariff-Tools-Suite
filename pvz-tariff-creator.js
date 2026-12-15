@@ -421,9 +421,19 @@ class PVZTariffCreator {
         this.tariffsToCreate = [];
         if (!rows || rows.length < 2) return;
 
-        const header = rows[0].map(h => String(h || '').trim());
-        const headerMap = new Map(header.map((h, i) => [h, i]));
-        const get = (row, key, fb = -1) => row[headerMap.has(key) ? headerMap.get(key) : fb] || '';
+        const header = rows[0].map(h => String(h || '').replace(/\u00a0/g, ' ').replace(/\s+/g, ' ').trim());
+        const headerMap = new Map();
+        header.forEach((h, i) => {
+            if (h) headerMap.set(h.toLowerCase(), i);
+        });
+        const get = (row, key, fb = -1) => {
+            const keys = Array.isArray(key) ? key : [key];
+            for (const k of keys) {
+                const idx = headerMap.get(String(k).toLowerCase());
+                if (idx !== undefined) return row[idx] ?? '';
+            }
+            return fb >= 0 ? (row[fb] ?? '') : '';
+        };
 
         const truncatePrice = (val) => {
             const strVal = String(val || '').trim();
@@ -444,14 +454,19 @@ class PVZTariffCreator {
                     branches: String(get(row, 'Филиалы', 2)).split(';').map(b => b.trim()).filter(Boolean),
                     deliveryDays: get(row, 'Количество дней доставки', -1),
                     cutoffTime: get(row, 'Отсечка оформления заказа', -1),
-                    costLimit: get(row, 'Лимит стоимости заказа, руб', -1) || get(row, 'Лимит стоимости', -1) || '',
+                    costLimit: get(row, ['Лимит стоимости заказа, руб', 'Лимит стоимости'], -1) || '',
                     mgxRows: []
                 };
                 this.tariffsToCreate.push(t);
             }
 
+            const rawW = String(get(row, ['Макс. вес (МГХ), кг', 'Макс. вес, кг', 'Макс. вес / объем (МГХ)', 'Вес / Объем', 'Вес/Объем'], 3) || '').trim();
+            const rawV = String(get(row, ['Макс. объем (МГХ), м³', 'Макс. объём (МГХ), м³', 'Макс. объем (МГХ), м3', 'Макс. объём (МГХ), м3', 'Макс. объем, м³', 'Макс. объём, м³', 'Объем, м³', 'Объём, м³'], -1) || '').trim();
+            const wParts = !rawV && rawW.includes('/') ? rawW.split('/') : null;
+
             t.mgxRows.push({
-                weight: get(row, 'Макс. вес (МГХ), кг', 3), 
+                weight: wParts ? wParts[0].trim() : rawW,
+                volume: wParts ? (wParts[1] || '').trim() : rawV,
                 internal: truncatePrice(get(row, 'Цена внутренняя, руб', 4)),
                 customer: truncatePrice(get(row, 'Цена покупателя, руб', 5)),
                 returnPrice: truncatePrice(get(row, 'Цена возврата, руб', 6))

@@ -1,7 +1,7 @@
 {
   "manifest_version": 3,
   "name": "Tariff Tools Suite",
-  "version": "2.0.8",
+  "version": "2.2.6",
   "description": "Экспорт, массовое создание, импорт и инструменты редактирования тарифов.",
   "permissions": [
     "activeTab",
@@ -41,11 +41,32 @@
         "tariff-creator.js",
         "tariff-renamer.js",
         "tariff-manager.js",
+        "force-majeure-manager.js",
         "tariff-tools-content.js",
         "pvz-tariff-creator.js",
         "tariff-page-collector.js"
       ],
       "run_at": "document_idle"
+    },
+    {
+      "matches": [
+        "https://mow-delivery-calculator.dns-shop.ru/*"
+      ],
+      "js": [
+        "configurator-tariff-modal.js"
+      ],
+      "world": "MAIN",
+      "run_at": "document_idle"
+    }
+  ],
+  "web_accessible_resources": [
+    {
+      "resources": [
+        "configurator-tariff-modal.js"
+      ],
+      "matches": [
+        "https://mow-delivery-calculator.dns-shop.ru/*"
+      ]
     }
   ],
   "icons": {

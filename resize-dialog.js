@@ -42,18 +42,128 @@
         return (el?.innerText || el?.textContent || '').toLowerCase();
     }
 
+    function isFilterDialog(dialog) {
+        if (!dialog || !(dialog instanceof Element)) return false;
+
+        const id = (dialog.id || '').toLowerCase();
+        if (id.includes('filter')) return true;
+
+        const testId = (dialog.getAttribute('test-id') || dialog.getAttribute('data-testid') || '').toLowerCase();
+        if (testId.includes('filter')) return true;
+
+        const ariaLabel = (dialog.getAttribute('aria-label') || '').toLowerCase();
+        if (ariaLabel.includes('фильтр')) return true;
+
+        const className = (typeof dialog.className === 'string' ? dialog.className : '').toLowerCase();
+        if (className.includes('filter')) return true;
+
+        const titleEl = dialog.querySelector('._title_1ghey_45, [class*="title"], h1, h2, h3, [role="heading"]');
+        if (titleEl) {
+            const titleText = (titleEl.innerText || titleEl.textContent || '').trim().toLowerCase();
+            if (titleText.includes('фильтр')) return true;
+        }
+
+        const buttons = Array.from(dialog.querySelectorAll('button, input[type="button"], input[type="submit"]'));
+        const buttonTexts = buttons.map(b => (b.innerText || b.value || b.textContent || '').trim().toLowerCase());
+        const hasFindButton = buttonTexts.some(t => t === 'найти' || t.startsWith('найти') || t.includes('найти'));
+        const hasResetButton = buttonTexts.some(t => t === 'сбросить' || t.startsWith('сбросить') || t.includes('сбросить'));
+        if (hasFindButton && hasResetButton) return true;
+        if (hasFindButton || hasResetButton) {
+            const text = (dialog.innerText || dialog.textContent || '').toLowerCase();
+            if (text.includes('фильтр') || text.includes('тип мгх') || text.includes('конкретный интервал') || text.includes('без графика')) {
+                return true;
+            }
+        }
+
+        const fullText = (dialog.innerText || dialog.textContent || '').toLowerCase();
+        if (fullText.includes('тип мгх-сетки') ||
+            fullText.includes('найти конкретный интервал') ||
+            fullText.includes('без графика') ||
+            fullText.includes('сбросить фильтры')) {
+            return true;
+        }
+
+        let sectionCount = 0;
+        if (fullText.includes('зоны доставки')) sectionCount++;
+        if (fullText.includes('мгх') || fullText.includes('сетки')) sectionCount++;
+        if (fullText.includes('интервалы доставки')) sectionCount++;
+        if (fullText.includes('филиалы обслуживания')) sectionCount++;
+        if (fullText.includes('график работы')) sectionCount++;
+        if (sectionCount >= 3) return true;
+
+        return false;
+    }
+
     function hasMatchingTitle(dialog) {
+        if (isFilterDialog(dialog)) return false;
+
+        const titleEl = dialog.querySelector('._title_1ghey_45, [class*="title"], h1, h2, h3, [role="heading"]');
+        if (titleEl) {
+            const titleText = textOf(titleEl);
+            if (TITLE_MATCHES.some(t => titleText.includes(t))) {
+                return true;
+            }
+        }
+
+        const headerEl = dialog.querySelector('header, [class*="header"]');
+        if (headerEl) {
+            const headerText = textOf(headerEl);
+            if (TITLE_MATCHES.some(t => headerText.includes(t))) {
+                return true;
+            }
+        }
+
         const text = textOf(dialog).slice(0, 1500);
         return TITLE_MATCHES.some(t => text.includes(t));
     }
 
+    function cleanupIfFilterDialog(dialog) {
+        if (!dialog || !isFilterDialog(dialog)) return;
+
+        if (activeDialog === dialog) {
+            if (resizeObserver) {
+                resizeObserver.disconnect();
+                resizeObserver = null;
+            }
+            if (dialogMutationObserver) {
+                dialogMutationObserver.disconnect();
+                dialogMutationObserver = null;
+            }
+            activeDialog = null;
+        }
+
+        if (dialog.hasAttribute(RESIZED_ATTR) || dialog.hasAttribute(MANAGED_ATTR)) {
+            clearManagedStyles(dialog);
+            dialog.removeAttribute(RESIZED_ATTR);
+            dialog.removeAttribute(SIGNATURE_ATTR);
+            dialog.removeAttribute('data-row-count');
+            dialog.style.removeProperty('height');
+            dialog.style.removeProperty('min-height');
+            dialog.style.removeProperty('max-height');
+            dialog.style.removeProperty('width');
+            dialog.style.removeProperty('min-width');
+            dialog.style.removeProperty('max-width');
+            dialog.style.removeProperty('top');
+            dialog.style.removeProperty('overflow');
+        }
+    }
+
+    function cleanAllFilterDialogs() {
+        const dialogs = document.querySelectorAll(
+            'dialog[open], dialog, [role="dialog"], [aria-modal="true"], [class*="modal"], [class*="dialog"]'
+        );
+        for (const dlg of dialogs) {
+            cleanupIfFilterDialog(dlg);
+        }
+    }
+
     function findDialog() {
         const byId = document.getElementById(DIALOG_ID);
-        if (isVisible(byId)) return byId;
+        if (byId && isVisible(byId) && !isFilterDialog(byId)) return byId;
 
         const candidates = Array.from(document.querySelectorAll(
             'dialog[open], dialog, [role="dialog"], [aria-modal="true"], [class*="modal"], [class*="dialog"]'
-        )).filter(isVisible);
+        )).filter(el => isVisible(el) && !isFilterDialog(el));
 
         return candidates.find(hasMatchingTitle) || null;
     }
@@ -154,7 +264,11 @@
     }
 
     function clearManagedStyles(dialog) {
-        const managed = dialog.querySelectorAll('[' + MANAGED_ATTR + '="1"]');
+        if (!dialog) return;
+        const managed = Array.from(dialog.querySelectorAll('[' + MANAGED_ATTR + '="1"]'));
+        if (dialog.hasAttribute(MANAGED_ATTR)) {
+            managed.push(dialog);
+        }
         managed.forEach(el => {
             el.style.removeProperty('overflow');
             el.style.removeProperty('overflow-y');
@@ -165,6 +279,9 @@
             el.style.removeProperty('overscroll-behavior');
             el.style.removeProperty('box-sizing');
             el.style.removeProperty('min-width');
+            el.style.removeProperty('max-width');
+            el.style.removeProperty('width');
+            el.style.removeProperty('top');
             el.style.removeProperty('flex');
             el.removeAttribute(MANAGED_ATTR);
         });
@@ -224,7 +341,7 @@
 
     function applyResize(dialog) {
         if (!isPageOk()) return false;
-        if (!dialog || !isVisible(dialog)) return false;
+        if (!dialog || !isVisible(dialog) || isFilterDialog(dialog)) return false;
 
         clearManagedStyles(dialog);
 
@@ -291,6 +408,15 @@
     }
 
     function attachDialogObservers(dialog) {
+        if (!dialog || isFilterDialog(dialog)) {
+            if (activeDialog) {
+                if (resizeObserver) resizeObserver.disconnect();
+                if (dialogMutationObserver) dialogMutationObserver.disconnect();
+                activeDialog = null;
+            }
+            return;
+        }
+
         if (activeDialog === dialog) return;
 
         activeDialog = dialog;
@@ -309,6 +435,11 @@
         resizeObserver.observe(dialog);
 
         dialogMutationObserver = new MutationObserver(() => {
+            if (isFilterDialog(dialog)) {
+                cleanupIfFilterDialog(dialog);
+                return;
+            }
+
             const currentSignature = getLayoutSignature(dialog);
             const prevSignature = dialog.getAttribute(SIGNATURE_ATTR);
 
@@ -331,8 +462,10 @@
     function process(force) {
         if (!isPageOk()) return;
 
+        cleanAllFilterDialogs();
+
         const dialog = findDialog();
-        if (!dialog) return;
+        if (!dialog || isFilterDialog(dialog)) return;
 
         attachDialogObservers(dialog);
 
@@ -346,7 +479,7 @@
 
         setTimeout(() => {
             const freshDialog = findDialog();
-            if (!freshDialog || !isVisible(freshDialog)) return;
+            if (!freshDialog || !isVisible(freshDialog) || isFilterDialog(freshDialog)) return;
             applyResize(freshDialog);
         }, 60);
     }

@@ -38,6 +38,10 @@ function findPriceFields() {
     tables.forEach((table, tableIndex) => {
         const headers = Array.from(table.querySelectorAll('th')).map(h => h.textContent.trim());
         const columnIndices = {};
+        const volumeColIndex = headers.findIndex(h => {
+            const low = h.toLowerCase();
+            return low.includes('объем') || low.includes('объём') || low.includes('м³') || low.includes('м3');
+        });
         
         TARGET_COLUMNS.forEach((colName, i) => {
             const index = headers.findIndex(h => h.includes(colName));
@@ -58,9 +62,11 @@ function findPriceFields() {
             if (!first || first === 'on' || first.includes(':') || isNaN(parseFloat(first))) return;
             
             const context = cells[0]?.textContent || '';
+            const volume = volumeColIndex !== -1 && cells[volumeColIndex] ? (cells[volumeColIndex].textContent || '').trim() : '';
             
             const rowData = { 
                 context, 
+                volume,
                 cols: {},
                 dataIndex: dataRowCounter,
                 rowElement: row,
@@ -121,6 +127,59 @@ function injectPanelIntoPricesWindow() {
     return true;
 }
 
+// Функция для проверки, является ли диалог окном фильтров
+function isFilterDialog(dialog) {
+    if (!dialog || !(dialog instanceof Element)) return false;
+
+    const id = (dialog.id || '').toLowerCase();
+    if (id.includes('filter')) return true;
+
+    const testId = (dialog.getAttribute('test-id') || dialog.getAttribute('data-testid') || '').toLowerCase();
+    if (testId.includes('filter')) return true;
+
+    const ariaLabel = (dialog.getAttribute('aria-label') || '').toLowerCase();
+    if (ariaLabel.includes('фильтр')) return true;
+
+    const className = (typeof dialog.className === 'string' ? dialog.className : '').toLowerCase();
+    if (className.includes('filter')) return true;
+
+    const titleEl = dialog.querySelector('._title_1ghey_45, [class*="title"], h1, h2, h3, [role="heading"]');
+    if (titleEl) {
+        const titleText = (titleEl.innerText || titleEl.textContent || '').trim().toLowerCase();
+        if (titleText.includes('фильтр')) return true;
+    }
+
+    const buttons = Array.from(dialog.querySelectorAll('button, input[type="button"], input[type="submit"]'));
+    const buttonTexts = buttons.map(b => (b.innerText || b.value || b.textContent || '').trim().toLowerCase());
+    const hasFindButton = buttonTexts.some(t => t === 'найти' || t.startsWith('найти') || t.includes('найти'));
+    const hasResetButton = buttonTexts.some(t => t === 'сбросить' || t.startsWith('сбросить') || t.includes('сбросить'));
+    if (hasFindButton && hasResetButton) return true;
+    if (hasFindButton || hasResetButton) {
+        const text = (dialog.innerText || dialog.textContent || '').toLowerCase();
+        if (text.includes('фильтр') || text.includes('тип мгх') || text.includes('конкретный интервал') || text.includes('без графика')) {
+            return true;
+        }
+    }
+
+    const fullText = (dialog.innerText || dialog.textContent || '').toLowerCase();
+    if (fullText.includes('тип мгх-сетки') ||
+        fullText.includes('найти конкретный интервал') ||
+        fullText.includes('без графика') ||
+        fullText.includes('сбросить фильтры')) {
+        return true;
+    }
+
+    let sectionCount = 0;
+    if (fullText.includes('зоны доставки')) sectionCount++;
+    if (fullText.includes('мгх') || fullText.includes('сетки')) sectionCount++;
+    if (fullText.includes('интервалы доставки')) sectionCount++;
+    if (fullText.includes('филиалы обслуживания')) sectionCount++;
+    if (fullText.includes('график работы')) sectionCount++;
+    if (sectionCount >= 3) return true;
+
+    return false;
+}
+
 // Функция для поиска окна тарифов
 function findPricesWindow() {
     const possibleContainers = [
@@ -133,7 +192,7 @@ function findPricesWindow() {
     ];
     
     for (const container of possibleContainers) {
-        if (container && container.querySelector('table')) {
+        if (container && !isFilterDialog(container) && container.querySelector('table')) {
             return container;
         }
     }
@@ -142,7 +201,7 @@ function findPricesWindow() {
     if (header) {
         let parent = header.parentElement;
         while (parent && parent !== document.body) {
-            if (parent.querySelector('table')) {
+            if (parent && !isFilterDialog(parent) && parent.querySelector('table')) {
                 return parent;
             }
             parent = parent.parentElement;
@@ -611,12 +670,16 @@ function copyTariffsToExcel() {
         return;
     }
     
+    const hasVolume = currentTableData.rows.some(r => r.volume);
     const rows = [];
-    rows.push(['Вес', 'Цена внутренняя', 'Цена покупателя', 'Цена возврата']);
+    rows.push(hasVolume
+        ? ['Вес', 'Объем', 'Цена внутренняя', 'Цена покупателя', 'Цена возврата']
+        : ['Вес', 'Цена внутренняя', 'Цена покупателя', 'Цена возврата']);
     
     currentTableData.rows.forEach(row => {
+        const base = hasVolume ? [row.context, row.volume || ''] : [row.context];
         rows.push([
-            row.context,
+            ...base,
             row.cols[0]?.value || '',
             row.cols[1]?.value || '',
             row.cols[2]?.value || ''

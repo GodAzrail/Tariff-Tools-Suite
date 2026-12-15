@@ -27,17 +27,69 @@
     return style.display !== 'none' && style.visibility !== 'hidden' && (el.offsetWidth > 0 || el.offsetHeight > 0 || el.open);
   }
 
+  function isFilterDialog(dialog) {
+    if (!dialog || !(dialog instanceof Element)) return false;
+
+    const id = (dialog.id || '').toLowerCase();
+    if (id.includes('filter')) return true;
+
+    const testId = (dialog.getAttribute('test-id') || dialog.getAttribute('data-testid') || '').toLowerCase();
+    if (testId.includes('filter')) return true;
+
+    const ariaLabel = (dialog.getAttribute('aria-label') || '').toLowerCase();
+    if (ariaLabel.includes('фильтр')) return true;
+
+    const className = (typeof dialog.className === 'string' ? dialog.className : '').toLowerCase();
+    if (className.includes('filter')) return true;
+
+    const titleEl = dialog.querySelector('._title_1ghey_45, [class*="title"], h1, h2, h3, [role="heading"]');
+    if (titleEl) {
+      const titleText = (titleEl.innerText || titleEl.textContent || '').trim().toLowerCase();
+      if (titleText.includes('фильтр')) return true;
+    }
+
+    const buttons = Array.from(dialog.querySelectorAll('button, input[type="button"], input[type="submit"]'));
+    const buttonTexts = buttons.map(b => (b.innerText || b.value || b.textContent || '').trim().toLowerCase());
+    const hasFindButton = buttonTexts.some(t => t === 'найти' || t.startsWith('найти') || t.includes('найти'));
+    const hasResetButton = buttonTexts.some(t => t === 'сбросить' || t.startsWith('сбросить') || t.includes('сбросить'));
+    if (hasFindButton && hasResetButton) return true;
+    if (hasFindButton || hasResetButton) {
+      const text = (dialog.innerText || dialog.textContent || '').toLowerCase();
+      if (text.includes('фильтр') || text.includes('тип мгх') || text.includes('конкретный интервал') || text.includes('без графика')) {
+        return true;
+      }
+    }
+
+    const fullText = (dialog.innerText || dialog.textContent || '').toLowerCase();
+    if (fullText.includes('тип мгх-сетки') ||
+        fullText.includes('найти конкретный интервал') ||
+        fullText.includes('без графика') ||
+        fullText.includes('сбросить фильтры')) {
+      return true;
+    }
+
+    let sectionCount = 0;
+    if (fullText.includes('зоны доставки')) sectionCount++;
+    if (fullText.includes('мгх') || fullText.includes('сетки')) sectionCount++;
+    if (fullText.includes('интервалы доставки')) sectionCount++;
+    if (fullText.includes('филиалы обслуживания')) sectionCount++;
+    if (fullText.includes('график работы')) sectionCount++;
+    if (sectionCount >= 3) return true;
+
+    return false;
+  }
+
   function findDialog(id, selector, title) {
     // 1. По ID, если передан
     if (id) {
       const el = document.getElementById(id);
-      if (el) return el;
+      if (el && !isFilterDialog(el)) return el;
     }
     // 2. По селектору, если передан
     if (selector) {
       try {
         const el = document.querySelector(selector);
-        if (el) return el;
+        if (el && !isFilterDialog(el)) return el;
       } catch (e) {}
     }
     // 3. Поиск среди открытых диалогов по заголовку
@@ -45,7 +97,7 @@
       const dialogs = document.querySelectorAll('dialog[open], [role="dialog"]');
       const targetTitle = title.toLowerCase().trim();
       for (const dlg of dialogs) {
-        if (dlg.hasAttribute('data-tts-inspector-ignore')) continue;
+        if (dlg.hasAttribute('data-tts-inspector-ignore') || isFilterDialog(dlg)) continue;
         const titleEl = dlg.querySelector('._title_1ghey_45, [class*="title"], h1, h2, h3, [role="heading"]');
         if (titleEl && titleEl.textContent && titleEl.textContent.toLowerCase().trim().includes(targetTitle)) {
           return dlg;
@@ -213,6 +265,7 @@
     watchDialog,
     findDialog,
     isVisible,
+    isFilterDialog
   };
 
   console.log('[ResizeCore] Ядро ресайза диалогов инициализировано (универсальный режим)');

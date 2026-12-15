@@ -850,10 +850,27 @@
             };
 
             const headerRow = (rows[0] || []).map(value => String(value ?? '').replace(/ /g, ' ').trim());
-            const headerIndex = new Map(headerRow.map((header, index) => [header, index]));
+            const headerIndex = new Map();
+            headerRow.forEach((header, index) => {
+                if (header) headerIndex.set(header.replace(/\s+/g, ' ').trim().toLowerCase(), index);
+            });
             const getCell = (row, header, fallbackIndex = -1) => {
-                const index = headerIndex.has(header) ? headerIndex.get(header) : fallbackIndex;
-                return index >= 0 ? row[index] : '';
+                const headers = Array.isArray(header) ? header : [header];
+                for (const h of headers) {
+                    const idx = headerIndex.get(String(h).toLowerCase());
+                    if (idx !== undefined) return row[idx];
+                }
+                return fallbackIndex >= 0 ? row[fallbackIndex] : '';
+            };
+            const splitWeightVolume = (rawW, rawV) => {
+                const wStr = normalizeCell(rawW);
+                const vStr = normalizeCell(rawV);
+                if (vStr) return { weight: wStr, volume: vStr };
+                if (wStr.includes('/')) {
+                    const parts = wStr.split('/');
+                    return { weight: normalizeCell(parts[0]), volume: normalizeCell(parts[1]) };
+                }
+                return { weight: wStr, volume: '' };
             };
 
             const parseIntervals = (value) => {
@@ -887,15 +904,25 @@
                     customerPrice: normalizeCell(getCell(row, 'Подъем на лифте клиент, руб', 5))
                 };
 
+                const mgxWV = splitWeightVolume(
+                    getCell(row, ['Макс. вес (МГХ), кг', 'Макс. вес, кг', 'Макс. вес / объем (МГХ)', 'Вес / Объем', 'Вес/Объем'], 6),
+                    getCell(row, ['Макс. объем (МГХ), м³', 'Макс. объём (МГХ), м³', 'Макс. объем (МГХ), м3', 'Макс. объём (МГХ), м3', 'Макс. объем, м³', 'Макс. объём, м³', 'Объем (МГХ), м³', 'Объём (МГХ), м³', 'Объем, м³', 'Объём, м³'], -1)
+                );
                 const mgxRow = {
-                    weight: normalizeCell(getCell(row, 'Макс. вес (МГХ), кг', 6)),
+                    weight: mgxWV.weight,
+                    volume: mgxWV.volume,
                     internal: normalizeCell(getCell(row, 'Цена внутренняя, руб', 7)),
                     customer: normalizeCell(getCell(row, 'Цена покупателя, руб', 8)),
                     return: normalizeCell(getCell(row, 'Цена возврата, руб', 9))
                 };
 
+                const floorWV = splitWeightVolume(
+                    getCell(row, ['Макс. вес (подъем), кг', 'Макс. вес / объем (подъем)'], 10),
+                    getCell(row, ['Макс. объем (подъем), м³', 'Макс. объём (подъем), м³', 'Макс. объем (подъем), м3', 'Макс. объём (подъем), м3', 'Объем (подъем), м³', 'Объём (подъем), м³'], -1)
+                );
                 const floorRow = {
-                    weight: normalizeCell(getCell(row, 'Макс. вес (подъем), кг', 10)),
+                    weight: floorWV.weight,
+                    volume: floorWV.volume || (floorWV.weight === mgxWV.weight ? mgxWV.volume : ''),
                     internalPrice: normalizeCell(getCell(row, 'Стоимость внутренняя за 1 этаж, руб', 11)),
                     internalThreshold: normalizeCell(getCell(row, 'Начиная с этажа (внутр.)', 12)),
                     customerPrice: normalizeCell(getCell(row, 'Стоимость для клиента за 1 этаж, руб', 13)),
@@ -953,8 +980,8 @@
                     tariff.elevatorPrice = elevatorPrice;
                 }
 
-                if (mgxRow.weight) tariff.mgxRows.push(mgxRow);
-                if (floorRow.weight) tariff.floorRows.push(floorRow);
+                if (mgxRow.weight || mgxRow.volume) tariff.mgxRows.push(mgxRow);
+                if (floorRow.weight || floorRow.volume) tariff.floorRows.push(floorRow);
             }
         }
         
@@ -2222,7 +2249,9 @@
             const rows = dialog.querySelectorAll('table[test-id="lifting-table"] tbody tr');
             rows.forEach(row => {
                 const weight = String(row.querySelector('[test-id="maxWeight"] span')?.textContent || '').trim();
-                const match = floorRows.find(item => String(item.weight || '').trim() === weight);
+                const volume = String(row.querySelector('[test-id="maxVolume"] span')?.textContent || row.querySelectorAll('td')[1]?.textContent || '').trim();
+                const match = (volume && floorRows.find(item => String(item.weight || '').trim() === weight && String(item.volume || '').trim() === volume))
+                    || floorRows.find(item => String(item.weight || '').trim() === weight);
                 if (!match) return;
                 this.setInputValue(row.querySelector('[test-id="handlingInternalPrice"] input'), match.internalPrice || '');
                 this.setInputValue(row.querySelector('[test-id="handlingInternalThreshold"] input'), match.internalThreshold || '');
